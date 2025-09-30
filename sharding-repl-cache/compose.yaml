@@ -1,0 +1,235 @@
+name: sharding-repl-cache
+version: '3'
+services:
+
+  # сервер конфигурации
+  configSrv:
+    image: mongo:latest
+    container_name: configSrv 
+    ports:
+      - "17017:17017"
+    volumes:
+      - config-data:/data/db
+    command:
+      [
+        "--configsvr",
+        "--replSet", "config_server",
+        "--bind_ip_all",
+        "--port", "17017"
+      ] 
+    healthcheck:
+      test: [ "CMD", "mongosh", "--eval", "db.adminCommand('ping')" ]
+      interval: 5s
+      start_period: 10s
+    networks:
+      - app-network
+
+  # 1-й шард - реплика-сет из 3 узлов
+  shard1-1:
+    image: mongo:latest
+    container_name: shard1-1
+    ports:
+      - "17018:17018"
+    volumes:
+      - shard1-1-data:/data/db
+    command:
+      [
+        "--shardsvr",
+        "--replSet", "shard1",
+        "--bind_ip_all",
+        "--port", "17018"
+      ]
+    healthcheck:
+      test: [ "CMD", "mongosh", "--eval", "db.adminCommand('ping')" ]
+      interval: 5s
+      start_period: 10s
+    networks:
+      - app-network
+
+  shard1-2:
+    image: mongo:latest
+    container_name: shard1-2
+    ports:
+      - "17118:17118"
+    volumes:
+      - shard1-2-data:/data/db
+    command:
+      [
+        "--shardsvr",
+        "--replSet", "shard1",
+        "--bind_ip_all",
+        "--port", "17118"
+      ]
+    healthcheck:
+      test: [ "CMD", "mongosh", "--eval", "db.adminCommand('ping')" ]
+      interval: 5s
+      start_period: 10s
+    networks:
+      - app-network
+
+  shard1-3:
+    image: mongo:latest
+    container_name: shard1-3
+    ports:
+      - "17218:17218"
+    volumes:
+      - shard1-3-data:/data/db
+    command:
+      [
+        "--shardsvr",
+        "--replSet", "shard1",
+        "--bind_ip_all",
+        "--port", "17218"
+      ]
+    healthcheck:
+      test: [ "CMD", "mongosh", "--eval", "db.adminCommand('ping')" ]
+      interval: 5s
+      start_period: 10s
+    networks:
+      - app-network
+
+  # 2-й шард - реплика-сет из 3 узлов
+  shard2-1:
+    image: mongo:latest
+    container_name: shard2-1
+    ports:
+      - "17019:17019"
+    volumes:
+      - shard2-1-data:/data/db
+    command:
+      [
+        "--shardsvr",
+        "--replSet", "shard2",
+        "--bind_ip_all",
+        "--port", "17019"
+      ]
+    healthcheck:
+      test: [ "CMD", "mongosh", "--eval", "db.adminCommand('ping')" ]
+      interval: 5s
+      start_period: 10s
+    networks:
+      - app-network
+
+  shard2-2:
+    image: mongo:latest
+    container_name: shard2-2
+    ports:
+      - "17119:17119"
+    volumes:
+      - shard2-2-data:/data/db
+    command:
+      [
+        "--shardsvr",
+        "--replSet", "shard2",
+        "--bind_ip_all",
+        "--port", "17119"
+      ]
+    healthcheck:
+      test: [ "CMD", "mongosh", "--eval", "db.adminCommand('ping')" ]
+      interval: 5s
+      start_period: 10s
+    networks:
+      - app-network
+
+  shard2-3:
+    image: mongo:latest
+    container_name: shard2-3
+    ports:
+      - "17219:17219"
+    volumes:
+      - shard2-3-data:/data/db
+    command:
+      [
+        "--shardsvr",
+        "--replSet", "shard2",
+        "--bind_ip_all",
+        "--port", "17219"
+      ]
+    healthcheck:
+      test: [ "CMD", "mongosh", "--eval", "db.adminCommand('ping')" ]
+      interval: 5s
+      start_period: 10s
+    networks:
+      - app-network
+  
+  # роутер
+  mongos_router:
+    image: mongo:latest
+    container_name: mongos_router
+    ports:
+      - "17020:17020"
+    command:
+      [
+        "mongos",
+        "--configdb", "config_server/configSrv:17017",
+        "--bind_ip_all",
+        "--port", "17020"
+      ]
+    healthcheck:
+      test: [ "CMD", "mongosh", "--eval", "db.adminCommand('ping')" ]
+      interval: 5s
+      start_period: 10s
+    networks:
+      - app-network
+
+# Замените Redis кластер на Master-Slave
+  redis-master:
+    image: redis:latest
+    container_name: redis-master
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-master-data:/data
+    command: ["redis-server", "--appendonly", "yes", "--bind", "0.0.0.0"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 5
+    networks:
+      - app-network
+
+  redis-slave:
+    image: redis:latest
+    container_name: redis-slave
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis-slave-data:/data
+    command: ["redis-server", "--replicaof", "redis-master", "6379", "--appendonly", "yes", "--bind", "0.0.0.0"]
+    depends_on:
+      redis-master:
+        condition: service_healthy
+    networks:
+      - app-network
+
+  pymongo_api:
+    container_name: pymongo_api
+    build: 
+      context: api_app
+      dockerfile: Dockerfile
+    depends_on:
+      - mongos_router
+      - redis-master
+    ports:
+      - 8080:8080
+    environment:
+      MONGODB_URL: "mongodb://mongos_router:17020"
+      MONGODB_DATABASE_NAME: "somedb"
+      REDIS_URL: "redis://redis-master:6379"  # Подключение к одному узлу кластера
+    networks:
+      - app-network
+
+networks:
+  app-network:
+    driver: bridge
+
+volumes:
+  config-data:
+  shard1-1-data:
+  shard1-2-data:
+  shard1-3-data:
+  shard2-1-data:
+  shard2-2-data:
+  shard2-3-data:
+  redis-master-data:
+  redis-slave-data:
