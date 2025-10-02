@@ -1,0 +1,100 @@
+name: mongo-sharding
+version: '3'
+services:
+
+  # сервер конфигурации
+  configSrv:
+    image: mongo:latest
+    container_name: configSrv 
+    ports:
+      - "17017:17017"
+    volumes:
+      - config-data:/data/db
+    command:
+      [
+        "--configsvr",
+        "--replSet", "config_server",
+        "--bind_ip_all",
+        "--port", "17017"
+      ] 
+    healthcheck:
+      test: [ "CMD", "mongosh", "--eval", "db.adminCommand('ping')" ]
+      interval: 5s
+      start_period: 10s
+
+  # 1-й шард
+  shard1:
+    image: mongo:latest
+    container_name: shard1
+    ports:
+      - "17018:17018"
+    volumes:
+      - shard1-data:/data/db
+    command:
+      [
+        "--shardsvr",
+        "--replSet", "shard1",
+        "--bind_ip_all",
+        "--port", "17018"
+      ]
+    healthcheck:
+      test: [ "CMD", "mongosh", "--eval", "db.adminCommand('ping')" ]
+      interval: 5s
+      start_period: 10s
+
+  # 2-й шард
+  shard2:
+    image: mongo:latest
+    container_name: shard2
+    ports:
+      - "17019:17019"
+    volumes:
+      - shard2-data:/data/db
+    command:
+      [
+        "--shardsvr",
+        "--replSet", "shard2",
+        "--bind_ip_all",
+        "--port", "17019"
+      ]
+    healthcheck:
+      test: [ "CMD", "mongosh", "--eval", "db.adminCommand('ping')" ]
+      interval: 5s
+      start_period: 10s
+  
+  # роутер
+  mongos_router:
+    image: mongo:latest
+    container_name: mongos_router
+    ports:
+      - "17020:17020"
+    command:
+      [
+        "mongos",
+        "--configdb", "config_server/configSrv:17017",
+        "--bind_ip_all",
+        "--port", "17020"
+      ]
+    healthcheck:
+      test: [ "CMD", "mongosh", "--eval", "db.adminCommand('ping')" ]
+      interval: 5s
+      start_period: 10s
+
+  pymongo_api:
+    container_name: pymongo_api
+    build: 
+      context: api_app
+      dockerfile: Dockerfile
+    depends_on:
+      - mongos_router
+    ports:
+      - 8080:8080
+    environment:
+      MONGODB_URL: "mongodb://mongos_router:17020"
+      MONGODB_DATABASE_NAME: "somedb"
+
+
+volumes:
+  config-data:
+  shard1-data:
+  shard2-data:
